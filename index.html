@@ -14,10 +14,26 @@
         <span class="logo-badge">CG</span>
         <span>Command God Studio</span>
       </a>
-      <nav class="nav-links">
+      <nav class="nav-links" style="align-items: center;">
         <a href="#projects">Projects</a>
         <a href="https://github.com/Aayushsahni009-minecraft" target="_blank" rel="noopener">GitHub</a>
         <a href="advice.html">Advice</a>
+        <button id="authBtn" class="btn btn-secondary" type="button" style="padding: 0.4rem 0.9rem; font-size: 0.85rem;">
+          Sign In
+        </button>
+        <div id="profileMenu" class="profile-dropdown" style="display: none;">
+          <button class="profile-trigger" type="button" aria-label="Account menu">
+            <img id="userAvatar" src="" alt="" class="profile-avatar" />
+          </button>
+          <div class="dropdown-menu">
+            <div class="dropdown-header">
+              <strong id="dropdownName">User</strong>
+              <span id="dropdownEmail">user@gmail.com</span>
+            </div>
+            <div class="dropdown-divider"></div>
+            <button id="signOutBtn" class="dropdown-item danger" type="button">Sign Out</button>
+          </div>
+        </div>
       </nav>
     </div>
   </header>
@@ -39,9 +55,43 @@
       </div>
     </section>
 
+    <section id="adminProjectSection" class="advice-form-section" style="display: none;">
+      <h2 class="section-title">Add a Project</h2>
+      <form class="advice-form" id="projectForm">
+        <div class="form-group">
+          <label for="projectName">Project name</label>
+          <input id="projectName" name="name" type="text" maxlength="80" required />
+        </div>
+        <div class="form-group">
+          <label for="projectDescription">Description</label>
+          <textarea id="projectDescription" name="description" rows="3" maxlength="500" required></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="projectStatus">Status</label>
+            <select id="projectStatus" name="status">
+              <option value="Live Demo">Live Demo</option>
+              <option value="In Development">In Development</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="projectDemoUrl">Demo URL (optional)</label>
+            <input id="projectDemoUrl" name="demoUrl" type="url" />
+          </div>
+          <div class="form-group">
+            <label for="projectSourceUrl">Source URL (optional)</label>
+            <input id="projectSourceUrl" name="sourceUrl" type="url" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="border: none;">Add Project</button>
+        <p id="projectFormStatus" class="form-status" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
     <section id="projects">
       <h2 class="section-title">Featured Projects</h2>
-      <div class="project-grid">
+      <p id="projectsStatus" class="section-subtitle" role="status" aria-live="polite" hidden></p>
+      <div class="project-grid" id="projectGrid">
         
         <!-- MC Controller Card -->
         <article class="card">
@@ -90,5 +140,157 @@
     <p>&copy; 2026 Command God Studio (CGdev.me) &bull; Built by Aayush (Command God2081)</p>
   </footer>
 
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { addDoc, collection, getFirestore, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDMY1u6xSqojLABmZhmujqyy0F5j62PjkQ",
+      authDomain: "cgdev-studio.firebaseapp.com",
+      projectId: "cgdev-studio",
+      storageBucket: "cgdev-studio.firebasestorage.app",
+      messagingSenderId: "514257621758",
+      appId: "1:514257621758:web:0ab58b0e4b944685aa8baf",
+      measurementId: "G-5GF56NP934"
+    };
+    const ADMIN_EMAIL = "aayushsahni009@gmail.com";
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const provider = new GoogleAuthProvider();
+
+    const authBtn = document.getElementById("authBtn");
+    const profileMenu = document.getElementById("profileMenu");
+    const adminProjectSection = document.getElementById("adminProjectSection");
+    const projectForm = document.getElementById("projectForm");
+    const projectFormStatus = document.getElementById("projectFormStatus");
+    const projectGrid = document.getElementById("projectGrid");
+    const projectsStatus = document.getElementById("projectsStatus");
+
+    authBtn.addEventListener("click", async () => {
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (error) {
+        alert(`Unable to sign in: ${error.message}`);
+      }
+    });
+
+    document.getElementById("signOutBtn").addEventListener("click", async () => {
+      try {
+        await signOut(auth);
+      } catch (error) {
+        alert(`Unable to sign out: ${error.message}`);
+      }
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      authBtn.style.display = user ? "none" : "inline-block";
+      profileMenu.style.display = user ? "inline-block" : "none";
+      adminProjectSection.style.display =
+        user?.emailVerified && user.email.toLowerCase() === ADMIN_EMAIL ? "block" : "none";
+
+      if (user) {
+        document.getElementById("userAvatar").src = user.photoURL ||
+          `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || "User")}&background=10b981&color=052e16`;
+        document.getElementById("dropdownName").textContent = user.displayName || "Account";
+        document.getElementById("dropdownEmail").textContent = user.email || "";
+      }
+    });
+
+    function createProjectCard(project) {
+      const card = document.createElement("article");
+      card.className = "card";
+
+      const content = document.createElement("div");
+      const header = document.createElement("div");
+      header.className = "card-header";
+
+      const title = document.createElement("h3");
+      title.textContent = project.name || "Untitled project";
+      const status = document.createElement("span");
+      status.className = project.status === "In Development"
+        ? "status-pill status-soon"
+        : "status-pill";
+      status.textContent = project.status || "Project";
+      header.append(title, status);
+
+      const description = document.createElement("p");
+      description.textContent = project.description || "";
+      content.append(header, description);
+      card.append(content);
+
+      const actions = document.createElement("div");
+      actions.className = "card-actions";
+      for (const [url, label] of [
+        [project.demoUrl, "Open Demo →"],
+        [project.sourceUrl, "View Source →"]
+      ]) {
+        if (!url) continue;
+
+        let parsedUrl;
+        try {
+          parsedUrl = new URL(url);
+        } catch {
+          continue;
+        }
+        if (!["http:", "https:"].includes(parsedUrl.protocol)) continue;
+
+        const link = document.createElement("a");
+        link.className = "card-link";
+        link.href = parsedUrl.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = label;
+        actions.append(link);
+      }
+      if (actions.childElementCount) card.append(actions);
+      return card;
+    }
+
+    onSnapshot(
+      collection(db, "projects"),
+      (snapshot) => {
+        projectGrid.querySelectorAll("[data-firestore-project]").forEach((card) => card.remove());
+        snapshot.forEach((projectSnapshot) => {
+          const card = createProjectCard(projectSnapshot.data());
+          card.dataset.firestoreProject = "true";
+          projectGrid.append(card);
+        });
+        projectsStatus.textContent = "";
+        projectsStatus.hidden = true;
+      },
+      (error) => {
+        projectsStatus.textContent = `Unable to load additional projects: ${error.message}`;
+        projectsStatus.hidden = false;
+      }
+    );
+
+    projectForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const user = auth.currentUser;
+      if (!user?.emailVerified || user.email.toLowerCase() !== ADMIN_EMAIL) {
+        projectFormStatus.textContent = "Only the studio admin can add projects.";
+        return;
+      }
+
+      const formData = new FormData(projectForm);
+      projectFormStatus.textContent = "Adding project...";
+      try {
+        await addDoc(collection(db, "projects"), {
+          name: formData.get("name").trim(),
+          description: formData.get("description").trim(),
+          status: formData.get("status"),
+          demoUrl: formData.get("demoUrl").trim(),
+          sourceUrl: formData.get("sourceUrl").trim(),
+          createdAt: serverTimestamp()
+        });
+        projectForm.reset();
+        projectFormStatus.textContent = "Project added.";
+      } catch (error) {
+        projectFormStatus.textContent = `Unable to add project: ${error.message}`;
+      }
+    });
+  </script>
 </body>
 </html>

@@ -189,62 +189,43 @@
     const handleLogin = () => signInWithPopup(auth, provider).catch(err => alert(err.message));
     if (loginCardBtn) loginCardBtn.addEventListener("click", handleLogin);
     authBtn.addEventListener("click", handleLogin);
-    signOutBtn.addEventListener("click", () => signOut(auth));
+    signOutBtn.addEventListener("click", () => {
+      signOut(auth).catch((error) => alert(`Unable to sign out: ${error.message}`));
+    });
 
-    // Listen for Auth State Changes
+    let stopAdminNotifications = null;
     onAuthStateChanged(auth, (user) => {
       if (user) {
-        // Hide Sign In button, show Gmail/Profile Hover Menu
         authBtn.style.display = "none";
         profileMenu.style.display = "inline-block";
 
-        // Set Google profile picture (fallback to letter avatar if none)
         userAvatar.src = user.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || "User")}&background=10b981&color=052e16`;
         dropdownName.textContent = user.displayName || "Account";
-        dropdownEmail.textContent = user.email;
+        dropdownEmail.textContent = user.email || "";
 
         if (loginPrompt) loginPrompt.style.display = "none";
         if (adviceForm) adviceForm.style.display = "block";
-        if (userDisplay) userDisplay.textContent = `${user.displayName} (${user.email})`;
+        if (userDisplay) userDisplay.textContent = `${user.displayName || "Account"} (${user.email || ""})`;
 
-        // Show Admin Inbox if YOU are signed in
-        if (user.email === ADMIN_EMAIL) {
+        if (user.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL) {
           adminInbox.style.display = "block";
-          loadAdminNotifications();
+          if (!stopAdminNotifications) {
+            stopAdminNotifications = loadAdminNotifications();
+          }
         } else {
           adminInbox.style.display = "none";
+          stopAdminNotifications?.();
+          stopAdminNotifications = null;
         }
       } else {
-        // Show Sign In button, hide Profile Hover Menu
         authBtn.style.display = "inline-block";
         profileMenu.style.display = "none";
 
         if (loginPrompt) loginPrompt.style.display = "block";
         if (adviceForm) adviceForm.style.display = "none";
         adminInbox.style.display = "none";
-      }
-    });
-
-    // Listen for Auth State Changes
-    onAuthStateChanged(auth, (user) => {
-      if (user) {
-        authBtn.textContent = "Sign Out";
-        if (loginPrompt) loginPrompt.style.display = "none";
-        if (adviceForm) adviceForm.style.display = "block";
-        if (userDisplay) userDisplay.textContent = `${user.displayName} (${user.email})`;
-
-        // Show Admin Inbox if YOU are signed in
-        if (user.email === ADMIN_EMAIL) {
-          adminInbox.style.display = "block";
-          loadAdminNotifications();
-        } else {
-          adminInbox.style.display = "none";
-        }
-      } else {
-        authBtn.textContent = "Sign In";
-        if (loginPrompt) loginPrompt.style.display = "block";
-        if (adviceForm) adviceForm.style.display = "none";
-        adminInbox.style.display = "none";
+        stopAdminNotifications?.();
+        stopAdminNotifications = null;
       }
     });
 
@@ -279,32 +260,47 @@
     // Load Admin Feed with Delete Buttons
     function loadAdminNotifications() {
       const q = query(collection(db, "advice_messages"), orderBy("createdAt", "desc"));
-      onSnapshot(q, (snapshot) => {
+      return onSnapshot(q, (snapshot) => {
         msgCount.textContent = `${snapshot.size} Message${snapshot.size === 1 ? "" : "s"}`;
-        messagesList.innerHTML = "";
+        messagesList.replaceChildren();
 
         snapshot.forEach((documentSnapshot) => {
           const data = documentSnapshot.data();
-          const docId = documentSnapshot.id;
-
           const item = document.createElement("div");
           item.className = "notification-item";
-          item.innerHTML = `
-            <div class="card-header" style="align-items: flex-start;">
-              <div>
-                <strong>${data.senderName} <span style="color: var(--muted); font-weight: 400;">(${data.senderEmail})</span></strong>
-                <span class="advice-badge" style="margin-left: 0.5rem;">${data.topic}</span>
-              </div>
-              <button class="btn-delete" data-id="${docId}">Delete</button>
-            </div>
-            <p style="color: var(--text); font-size: 0.95rem; margin-top: 0.4rem;">${data.message}</p>
-          `;
+          const header = document.createElement("div");
+          header.className = "card-header";
+          header.style.alignItems = "flex-start";
 
-          // Handle delete click
-          item.querySelector(".btn-delete").addEventListener("click", async () => {
+          const senderInfo = document.createElement("div");
+          const sender = document.createElement("strong");
+          sender.textContent = String(data.senderName || "Unknown");
+          const senderEmail = document.createElement("span");
+          senderEmail.style.cssText = "color: var(--muted); font-weight: 400;";
+          senderEmail.textContent = ` (${String(data.senderEmail || "")})`;
+          sender.append(senderEmail);
+
+          const topic = document.createElement("span");
+          topic.className = "advice-badge";
+          topic.style.marginLeft = "0.5rem";
+          topic.textContent = String(data.topic || "General");
+          senderInfo.append(sender, topic);
+
+          const deleteButton = document.createElement("button");
+          deleteButton.className = "btn-delete";
+          deleteButton.type = "button";
+          deleteButton.textContent = "Delete";
+          header.append(senderInfo, deleteButton);
+
+          const message = document.createElement("p");
+          message.style.cssText = "color: var(--text); font-size: 0.95rem; margin-top: 0.4rem;";
+          message.textContent = String(data.message || "");
+          item.append(header, message);
+
+          deleteButton.addEventListener("click", async () => {
             if (confirm("Delete this message?")) {
               try {
-                await deleteDoc(doc(db, "advice_messages", docId));
+                await deleteDoc(doc(db, "advice_messages", documentSnapshot.id));
               } catch (error) {
                 alert("Error deleting message: " + error.message);
               }
@@ -313,6 +309,8 @@
 
           messagesList.appendChild(item);
         });
+      }, (error) => {
+        messagesList.textContent = `Unable to load messages: ${error.message}`;
       });
     }
   </script>
